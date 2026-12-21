@@ -1,38 +1,41 @@
 # CausalEEG Benchmark Report (openneuro_ds007056)
 
-- **Subjects loaded / failed:** 39 / 1
-- **Trials (post-artifact gate):** 6017 (Rare_Target: 1201, Frequent: 4816)
+- **Subjects loaded / failed:** 284 / 2
+- **Trials (post-artifact gate):** 32853 (Rare_Target: 6461, Frequent: 26392)
 - **Validation:** 5-fold subject-wise `GroupKFold`
 
 ## Decoder Comparison (Strictly Causal `sosfilt`)
 
-| Model | Balanced Acc | ROC-AUC | PR-AUC | Brier |
-| --- | --- | --- | --- | --- |
-| `erp_welch_lr` | 0.6391 ± 0.0117 | 0.6920 ± 0.0142 | 0.3902 ± 0.0207 | 0.2193 ± 0.0038 |
-| `xdawn_riemann_lr` | 0.6912 ± 0.0127 | 0.7627 ± 0.0085 | 0.5087 ± 0.0113 | 0.1880 ± 0.0125 |
-| `eegnet` | 0.7066 ± 0.0176 | 0.7752 ± 0.0132 | 0.5255 ± 0.0184 | 0.1925 ± 0.0092 |
+| Model | Balanced Acc | ROC-AUC | PR-AUC | Brier | ECE |
+| --- | --- | --- | --- | --- | --- |
+| `erp_welch_lr` | 0.6609 ± 0.0082 | 0.7152 ± 0.0097 | 0.3903 ± 0.0199 | 0.2132 ± 0.0030 | 0.2576 ± 0.0065 |
+| `xdawn_riemann_lr` | 0.7149 ± 0.0111 | 0.7868 ± 0.0107 | 0.5301 ± 0.0168 | 0.1840 ± 0.0093 | 0.2228 ± 0.0127 |
+| `eegnet` | 0.7488 ± 0.0111 | 0.8273 ± 0.0130 | 0.5984 ± 0.0264 | 0.1656 ± 0.0067 | 0.2068 ± 0.0082 |
 
 ## Causal (`sosfilt`) vs. Non-Causal (`sosfiltfilt`) Ablation
 
+_Trial counts post-artifact gate: causal=32853, non-causal=32853._
+
 | Model | Causal BalAcc | Non-Causal BalAcc | Δ (Non-Causal - Causal) | Causal ROC-AUC | Non-Causal ROC-AUC |
 | --- | --- | --- | --- | --- | --- |
-| `erp_welch_lr` | 0.6391 | 0.7085 | +0.0694 | 0.6920 | 0.7715 |
-| `xdawn_riemann_lr` | 0.6912 | 0.6989 | +0.0076 | 0.7627 | 0.7756 |
-| `eegnet` | 0.7066 | 0.7101 | +0.0035 | 0.7752 | 0.7865 |
+| `erp_welch_lr` | 0.6609 | 0.7018 | +0.0409 | 0.7152 | 0.7693 |
+| `xdawn_riemann_lr` | 0.7149 | 0.7306 | +0.0156 | 0.7868 | 0.8065 |
+| `eegnet` | 0.7488 | 0.7583 | +0.0094 | 0.8273 | 0.8373 |
 
 ## PyTorch vs. ONNX Runtime Parity
 
-- `max_abs_diff`: `3.58e-07`
-- `mean_abs_diff`: `9.92e-08`
+- `max_abs_diff`: `5.01e-04`
+- `mean_abs_diff`: `1.73e-04`
 
 ## Per-Stage Streaming Latency (ms)
 
 | Chunk (samples / ms) | Filter p50 / p95 / p99 | Epoch p50 / p95 / p99 | ONNX Infer p50 / p95 / p99 |
 | --- | --- | --- | --- |
-| 5 / 10.0 ms | 0.110 / 0.180 / 0.255 | 0.007 / 0.011 / 0.022 | 0.325 / 0.680 / 0.829 |
-| 13 / 26.0 ms | 0.178 / 0.246 / 0.638 | 0.011 / 0.017 / 0.092 | 0.447 / 0.634 / 1.011 |
-| 25 / 50.0 ms | 0.190 / 0.275 / 0.781 | 0.011 / 0.022 / 0.086 | 0.436 / 0.730 / 1.046 |
+| 5 / 10.0 ms | 0.051 / 0.069 / 0.094 | 0.003 / 0.005 / 0.008 | 0.126 / 0.634 / 1.305 |
+| 13 / 26.0 ms | 0.074 / 0.081 / 0.108 | 0.004 / 0.005 / 0.031 | 0.124 / 0.159 / 0.221 |
+| 25 / 50.0 ms | 0.082 / 0.093 / 0.138 | 0.005 / 0.007 / 0.032 | 0.115 / 0.148 / 0.185 |
 
 ## Skipped / Failed Subjects
 
 - `sub-1006`: could not read bytes
+- `sub-1083`: Recording is missing required channels: ['FC3', 'C5', 'TP9', 'CPz', 'Pz', 'PO3', 'PO7', 'Oz', 'FC4', 'Cz', 'C6', 'TP10', 'PO4', 'PO8']. Found: ['FP1', 'Fz', 'F3', 'F7', 'FC5', 'FC1', 'C3', 'T7', 'CP5', 'CP1', 'PZ', 'P3', 'P7', 'O1', 'O2', 'P4', 'P8', 'CP6', 'CP2', 'CZ', 'C4', 'T8', 'FC6', 'FC2', 'F4', 'F8', 'FP2', 'Mastoid R', 'Mastoid L', 'HEOG R', 'HEOG L', 'VEOG L']

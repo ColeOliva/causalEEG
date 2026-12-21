@@ -19,33 +19,39 @@ OpenNeuro ds007056 (29 EEG + 3 EOG, 500 Hz, CC0)
 [2. Decoder Suite — features.py + eegnet.py + train.py]
    • Baseline 1: Spatial ERP (Pz/CPz/Cz/Fz/Oz) + Welch bandpower + Logistic Regression
    • Baseline 2: xDAWN + Riemannian Tangent Space + Logistic Regression (pyriemann)
-   • Model 3:    Compact EEGNet (PyTorch → ONNX Runtime)
-   • 5-fold subject-wise GroupKFold + causal vs. sosfiltfilt ablation
+   • Model 3:    Compact EEGNet (PyTorch CUDA → ONNX Runtime)
+   • 5-fold subject-wise GroupKFold + paired causal vs. sosfiltfilt ablation
    │
    ▼  probabilities + per-stage latency spans (filter, epoch, infer)
 [3. Live Web UI — server.py + web/]
    • FastAPI WebSocket server + React/TypeScript/Canvas traces, ERP & p50/p95/p99 latency
 ```
 
-## Real OpenNeuro `ds007056` Benchmarks (First 40 Subjects: 39 Loaded, 1 Corrupt)
+## Full OpenNeuro `ds007056` v1.1.1 Benchmarks (284 / 286 Subjects, 32,853 Paired Trials)
 
-Measured on real OpenNeuro `ds007056` v1.1.1 recordings (`sub-1006` skipped & logged due to a truncated `.set` file: `OSError: could not read bytes`). **6,017** clean causal trials (`1,201` `Rare_Target`, `4,816` `Frequent_NonTarget`) under strict 5-fold subject-wise `GroupKFold` (zero subject overlap, zero metadata leakage). Full report: [benchmarks/BENCHMARK.md](benchmarks/BENCHMARK.md).
+Evaluated under **strict 5-fold subject-wise `GroupKFold`** (zero subject overlap, zero metadata leakage) with **paired clean trials** (`32,853` epochs passing the `150 µV` artifact gate in *both* causal and non-causal pipelines; `6,461` `Rare_Target`, `26,392` `Frequent_NonTarget`). `EEGNet` trained on an **NVIDIA GeForce RTX 5070 Laptop GPU** (`torch 2.11.0+cu128`, Blackwell `sm_120`). Full report: [benchmarks/BENCHMARK.md](benchmarks/BENCHMARK.md).
 
-| Model | Causal BalAcc | Causal ROC-AUC | Causal PR-AUC | Brier | Non-Causal BalAcc (`sosfiltfilt`) | Δ (Non-Causal − Causal) |
-| --- | --- | --- | --- | --- | --- | --- |
-| `erp_welch_lr` | 0.6391 ± 0.0117 | 0.6920 ± 0.0142 | 0.3902 ± 0.0207 | 0.2193 ± 0.0038 | 0.7085 | **+0.0694** |
-| `xdawn_riemann_lr` | 0.6912 ± 0.0127 | 0.7627 ± 0.0085 | 0.5087 ± 0.0113 | 0.1880 ± 0.0125 | 0.6989 | **+0.0076** |
-| `eegnet` (→ 8.7 KB ONNX) | **0.7066 ± 0.0176** | **0.7752 ± 0.0132** | **0.5255 ± 0.0184** | 0.1925 ± 0.0092 | 0.7101 | **+0.0035** |
+| Model | Causal BalAcc | Causal ROC-AUC | Causal PR-AUC | Brier | ECE* | Non-Causal BalAcc (`sosfiltfilt`) | Δ (Non-Causal − Causal) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `erp_welch_lr` | 0.6609 ± 0.0082 | 0.7152 ± 0.0097 | 0.3903 ± 0.0199 | 0.2132 ± 0.0030 | 0.2576 ± 0.0065 | 0.7018 | **+0.0409** |
+| `xdawn_riemann_lr` | 0.7149 ± 0.0111 | 0.7868 ± 0.0107 | 0.5301 ± 0.0168 | 0.1840 ± 0.0093 | 0.2228 ± 0.0127 | 0.7306 | **+0.0156** |
+| `eegnet` (→ 8.7 KB ONNX) | **0.7488 ± 0.0111** | **0.8273 ± 0.0130** | **0.5984 ± 0.0264** | **0.1656 ± 0.0067** | **0.2068 ± 0.0082** | 0.7583 | **+0.0094** |
 
-_Note: Non-causal `sosfiltfilt` ablation retained `4,958` trials (vs. `6,017` causal) under the same `150 µV` artifact threshold due to wider bidirectional filter ringing._
+_\*All three decoders use class-balanced weighting (`class_weight="balanced"` / `pos_weight=n_neg/n_pos`) to optimize discrimination under the ~4:1 oddball imbalance; post-hoc Platt/temperature scaling would reduce raw ECE if calibrated base-rate probabilities are needed._
 
-**Key takeaway:** Fixed ERP-window features (`erp_welch_lr`) lose **6.9 pp** Balanced Accuracy (`0.7085 → 0.6391`) and **8.0 pp** ROC-AUC (`0.7715 → 0.6920`) when switching from offline zero-phase `sosfiltfilt` to strictly causal `sosfilt`, while spatial-temporal decoders (`xdawn_riemann_lr`, `eegnet`) largely absorb the causal phase delay (`+0.0076` / `+0.0035` delta).
+**Key findings:**
+- **Learned spatial-temporal filtering absorbs causal phase delay:** Fixed ERP-window features (`erp_welch_lr`) lose **4.1 pp** Balanced Accuracy (`0.7018 → 0.6609`) and **5.4 pp** ROC-AUC (`0.7693 → 0.7152`) under strictly causal `sosfilt`, whereas `xdawn_riemann_lr` loses **1.6 pp** and `eegnet` loses only **0.9 pp** (`0.7583 → 0.7488`).
+- **Two skipped subjects logged explicitly** (zero silent drops):
+  - `sub-1006`: truncated `.set` file (`OSError: could not read bytes`).
+  - `sub-1083`: non-standard electrode montage (missing 14 required channels, contains `FC5`/`FC1`/`T7`/`T8`/`Mastoid L/R`).
+- **PyTorch (CUDA) vs. ONNX Runtime (CPU) parity (`eegnet.onnx`, 8.7 KB):** `max_abs_diff = 5.01e-04`, `mean_abs_diff = 1.73e-04` (GPU TF32 vs. CPU FP32; CI FP32 CPU parity test enforces `< 1e-4` and achieves `~7e-7`).
+- **CPU streaming latency (`p50 / p95 / p99`, ms):**
 
-- **PyTorch vs. ONNX Runtime parity (`eegnet.onnx`):** `max_abs_diff = 3.58e-07`, `mean_abs_diff = 9.92e-08`
-- **CPU streaming latency @ 50 ms chunks (`25` samples @ 500 Hz, `p50 / p95 / p99`):**
-  - Filter: `0.190 / 0.275 / 0.781 ms`
-  - Epoch: `0.011 / 0.022 / 0.086 ms`
-  - ONNX Infer: `0.436 / 0.730 / 1.046 ms`
+| Chunk (samples / ms) | Filter | Epoch | ONNX Infer |
+| --- | --- | --- | --- |
+| 5 / 10.0 ms | 0.051 / 0.069 / 0.094 | 0.003 / 0.005 / 0.008 | 0.126 / 0.634 / 1.305 |
+| 13 / 26.0 ms | 0.074 / 0.081 / 0.108 | 0.004 / 0.005 / 0.031 | 0.124 / 0.159 / 0.221 |
+| 25 / 50.0 ms | 0.082 / 0.093 / 0.138 | 0.005 / 0.007 / 0.032 | 0.115 / 0.148 / 0.185 |
 
 ## Quickstart
 
@@ -63,11 +69,11 @@ Optional extras install per workflow: `.[data]`, `.[ml]`, `.[dl]`, `.[api]`.
 ### Run the Benchmark Suite
 
 ```bash
-# Quick subset run (as reported above)
-python -m causal_eeg.train --data-root data/raw/ds007056 --max-subjects 40
+# Full 286-subject cohort (single disk pass per subject for causal + paired ablation)
+python -m causal_eeg.train --data-root data/raw/ds007056 --eegnet-epochs 15 --eegnet-batch-size 256
 
-# Full 286-subject cohort (single disk pass per subject for causal + ablation)
-python -m causal_eeg.train --data-root data/raw/ds007056
+# Quick subset run
+python -m causal_eeg.train --data-root data/raw/ds007056 --max-subjects 40
 
 # Synthetic smoke test (no raw dataset required)
 python -m causal_eeg.train --synthetic --n-subjects 10 --trials-per-subject 80
@@ -96,7 +102,6 @@ docker compose up --build
 - [x] Repo scaffold, frozen `ds007056` contract (`configs/default.yaml`, `src/causal_eeg/constants.py`)
 - [x] Local dataset organized under `data/raw/ds007056/` (286 subjects, 7.83 GB) + updated [data/MANIFEST.md](data/MANIFEST.md)
 - [x] Phase 1: BIDS `.set` replay reader, `EpochRingBuffer`, MNE `V → µV` roundtrip test, offline/online epoch parity (`atol=1e-10`)
-- [x] Phase 2: Spatial ERP+Welch, xDAWN+Riemannian, compact `EEGNet` → ONNX export (`max_abs_diff = 3.58e-07`), real `ds007056` 39-subject 5-fold `GroupKFold` benchmark + causal-vs-`sosfiltfilt` ablation + latency profiling
+- [x] Phase 2: Full **284/286-subject (32,853 paired trials)** 5-fold `GroupKFold` benchmark on RTX 5070 CUDA, paired causal vs. `sosfiltfilt` ablation, ECE/Brier calibration, ONNX export & streaming latency profiling
 - [x] Phase 3: FastAPI WebSocket server + React/TypeScript/Canvas live UI (`web/`, built cleanly) + `Dockerfile` / `docker-compose.yml`
-- [ ] Scale benchmark to all 286 subjects (and optionally add paired-clean-trial ablation)
 - [ ] Verify `docker compose up --build` on a host with Docker installed
