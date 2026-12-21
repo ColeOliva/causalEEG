@@ -2,6 +2,10 @@
 
 Real-time, strictly causal P300 EEG decoding engine that streams 29-channel OpenNeuro BIDS recordings (`ds007056` v1.1.1, Visual Oddball) through stateful cascaded SOS filtering, artifact gating, ring-buffer epoching, and ONNX Runtime inference — with offline-vs-streaming parity tests and live latency profiling.
 
+![CausalEEG Live Dashboard — OpenNeuro ds007056 sub-1001 with ONNX EEGNet](docs/dashboard.png)
+
+_Live replay of OpenNeuro `ds007056` `sub-1001` (`210` epochs, `8` blink artifacts flagged on `VEOG L`, `N_TARGET=39 · N_FREQUENT=163`) using the 284-subject RTX 5070-trained `onnx_eegnet` decoder over FastAPI WebSockets + HTML5 `<canvas>`._
+
 > **New here (or picking up as an agent)?** Read [HANDOFF.md](HANDOFF.md) first for the full dataset contract, design pitfalls to avoid, phased plan, and definition of done.
 
 ## Architecture
@@ -81,20 +85,26 @@ python -m causal_eeg.train --synthetic --n-subjects 10 --trials-per-subject 80
 
 ### Run the Live Web Demo
 
+#### Option A — Directly on Host (No Docker Required)
+
 ```bash
 # Build frontend once (served automatically by FastAPI from web/dist/)
 npm --prefix web install
 npm --prefix web run build
 
 # Start streaming server (replays data/raw/ds007056/sub-1001 if present, else synthetic_demo)
-python -m causal_eeg.server
+# Windows:     .venv\Scripts\python.exe -m causal_eeg.server
+# Linux/macOS: .venv/bin/python -m causal_eeg.server
 # Open http://localhost:8000
 ```
 
-Or via Docker:
+> **Tip:** Click **MAX** in the top bar to quickly populate the running grand-average ERP plot (`Pz` / `Cz` / `Fz`) and rolling `p50 / p95 / p99` latency table, or **1x / 4x** for paced real-time replay.
+
+#### Option B — Docker Compose
 
 ```bash
 docker compose up --build
+# Open http://localhost:8000
 ```
 
 ## Status
@@ -103,5 +113,5 @@ docker compose up --build
 - [x] Local dataset organized under `data/raw/ds007056/` (286 subjects, 7.83 GB) + updated [data/MANIFEST.md](data/MANIFEST.md)
 - [x] Phase 1: BIDS `.set` replay reader, `EpochRingBuffer`, MNE `V → µV` roundtrip test, offline/online epoch parity (`atol=1e-10`)
 - [x] Phase 2: Full **284/286-subject (32,853 paired trials)** 5-fold `GroupKFold` benchmark on RTX 5070 CUDA, paired causal vs. `sosfiltfilt` ablation, ECE/Brier calibration, ONNX export & streaming latency profiling
-- [x] Phase 3: FastAPI WebSocket server + React/TypeScript/Canvas live UI (`web/`, built cleanly) + `Dockerfile` / `docker-compose.yml`
-- [ ] Verify `docker compose up --build` on a host with Docker installed
+- [x] Phase 3: FastAPI WebSocket server + React/TypeScript/Canvas live UI (`web/`, verified live on `sub-1001` with `0` console/network errors) + screenshot ([docs/dashboard.png](docs/dashboard.png)) + `Dockerfile` / `docker-compose.yml`
+- [ ] Verify `docker compose up --build` on a host with Docker Desktop installed
