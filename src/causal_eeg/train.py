@@ -87,69 +87,17 @@ def _extract_subject_epochs(
     return X, y, art
 
 
-def load_dataset(
-    cfg: PipelineConfig,
-    mode: str = "causal",
-    data_root: Path | None = None,
-    max_subjects: int | None = None,
-    synthetic: bool = False,
-    n_synthetic_subjects: int = 10,
-    trials_per_subject: int = 80,
-    drop_artifacts: bool = True,
+def _finalize_dataset(
+    X_parts: list[np.ndarray],
+    y_parts: list[np.ndarray],
+    s_parts: list[np.ndarray],
+    a_parts: list[np.ndarray],
+    loaded: int,
+    failed: list[dict[str, str]],
+    mode: str,
+    dataset_name: str,
+    drop_artifacts: bool,
 ) -> EpochDataset:
-    X_parts: list[np.ndarray] = []
-    y_parts: list[np.ndarray] = []
-    s_parts: list[np.ndarray] = []
-    a_parts: list[np.ndarray] = []
-    failed: list[dict[str, str]] = []
-    loaded = 0
-
-    if synthetic:
-        dataset_name = "synthetic_smoke"
-        for sub_idx in range(n_synthetic_subjects):
-            sub_id = f"sub-syn{sub_idx:03d}"
-            raw_uv, events = make_synthetic_p300_recording(
-                n_trials=trials_per_subject,
-                sample_rate_hz=cfg.sample_rate_hz,
-                subject_id=sub_idx,
-                seed=cfg.random_seed,
-                include_artifacts=True,
-            )
-            X_s, y_s, a_s = _extract_subject_epochs(raw_uv, events, cfg, mode=mode)
-            if X_s.shape[0] == 0:
-                failed.append({"subject": sub_id, "error": "no valid epochs"})
-                continue
-            X_parts.append(X_s)
-            y_parts.append(y_s)
-            a_parts.append(a_s)
-            s_parts.append(np.full(X_s.shape[0], sub_id, dtype=object))
-            loaded += 1
-    else:
-        dataset_name = "openneuro_ds007056"
-        root = data_root or cfg.bids_root
-        subjects = discover_bids_subjects(root)
-        if max_subjects is not None:
-            subjects = subjects[:max_subjects]
-        for sub in subjects:
-            try:
-                reader = BidsStreamReader(
-                    set_path=sub.set_path,
-                    events_tsv_path=sub.events_tsv_path,
-                    expected_channels=ALL_CHANNELS,
-                    expected_sample_rate_hz=cfg.sample_rate_hz,
-                )
-                X_s, y_s, a_s = _extract_subject_epochs(reader.data_uv, reader.events, cfg, mode=mode)
-                if X_s.shape[0] == 0:
-                    raise ValueError("0 valid epochs extracted")
-                X_parts.append(X_s)
-                y_parts.append(y_s)
-                a_parts.append(a_s)
-                s_parts.append(np.full(X_s.shape[0], sub.subject_id, dtype=object))
-                loaded += 1
-            except (OSError, RuntimeError, ValueError, KeyError) as exc:
-                logger.warning("Failed to load %s: %s", sub.subject_id, exc)
-                failed.append({"subject": sub.subject_id, "error": str(exc)})
-
     if not X_parts:
         raise RuntimeError(f"No epochs loaded from {dataset_name} (failed={len(failed)}).")
 
@@ -176,6 +124,127 @@ def load_dataset(
         mode=mode,
         dataset_name=dataset_name,
     )
+
+
+def load_datasets(
+    cfg: PipelineConfig,
+    modes: tuple[str, ...] = ("causal",),
+    data_root: Path | None = None,
+    max_subjects: int | None = None,
+    synthetic: bool = False,
+    n_synthetic_subjects: int = 10,
+    trials_per_subject: int = 80,
+    drop_artifacts: bool = True,
+) -> dict[str, EpochDataset]:
+    """Load one or more filter modes in a single disk pass per subject."""
+    buffers: dict[str, dict[str, list[np.ndarray]]] = {
+        m: {"X": [], "y": [], "s": [], "a": []} for m in modes
+    }
+    failed: list[dict[str, str]] = []
+    loaded = 0
+
+    if synthetic:
+        dataset_name = "synthetic_smoke"
+        for sub_idx in range(n_synthetic_subjects):
+            sub_id = f"sub-syn{sub_idx:03d}"
+            raw_uv, events = make_synthetic_p300_recording(
+                n_trials=trials_per_subject,
+                sample_rate_hz=cfg.sample_rate_hz,
+                subject_id=sub_idx,
+                seed=cfg.random_seed,
+                include_artifacts=True,
+            )
+            ok = False
+            for mode in modes:
+                X_s, y_s, a_s = _extract_subject_epochs(raw_uv, events, cfg, mode=mode)
+                if X_s.shape[0] == 0:
+                    continue
+                buffers[mode]["X"].append(X_s)
+                buffers[mode]["y"].append(y_s)
+                buffers[mode]["a"].append(a_s)
+                buffers[mode]["s"].append(np.full(X_s.shape[0], sub_id, dtype=object))
+                ok = True
+            if ok:
+                loaded += 1
+            else:
+                failed.append({"subject": sub_id, "error": "no valid epochs"})
+    else:
+        dataset_name = "openneuro_ds007056"
+        root = data_root or cfg.bids_root
+        subjects = discover_bids_subjects(root)
+        if max_subjects is not None:
+            subjects = subjects[:max_subjects]
+        total = len(subjects)
+        for idx, sub in enumerate(subjects, start=1):
+            try:
+                reader = BidsStreamReader(
+                    set_path=sub.set_path,
+                    events_tsv_path=sub.events_tsv_path,
+                    expected_channels=ALL_CHANNELS,
+                    expected_sample_rate_hz=cfg.sample_rate_hz,
+                )
+                per_mode = {
+                    mode: _extract_subject_epochs(reader.data_uv, reader.events, cfg, mode=mode)
+                    for mode in modes
+                }
+                if any(per_mode[m][0].shape[0] == 0 for m in modes):
+                    raise ValueError("0 valid epochs extracted")
+                for mode in modes:
+                    X_s, y_s, a_s = per_mode[mode]
+                    buffers[mode]["X"].append(X_s)
+                    buffers[mode]["y"].append(y_s)
+                    buffers[mode]["a"].append(a_s)
+                    buffers[mode]["s"].append(np.full(X_s.shape[0], sub.subject_id, dtype=object))
+                loaded += 1
+            except (OSError, RuntimeError, ValueError, KeyError) as exc:
+                logger.warning("Failed to load %s: %s", sub.subject_id, exc)
+                failed.append({"subject": sub.subject_id, "error": str(exc)})
+            if idx % 25 == 0 or idx == total:
+                logger.info(
+                    "Progress [%s]: %d/%d subjects processed (loaded=%d, failed=%d)",
+                    ",".join(modes),
+                    idx,
+                    total,
+                    loaded,
+                    len(failed),
+                )
+
+    return {
+        mode: _finalize_dataset(
+            buffers[mode]["X"],
+            buffers[mode]["y"],
+            buffers[mode]["s"],
+            buffers[mode]["a"],
+            loaded=loaded,
+            failed=failed,
+            mode=mode,
+            dataset_name=dataset_name,
+            drop_artifacts=drop_artifacts,
+        )
+        for mode in modes
+    }
+
+
+def load_dataset(
+    cfg: PipelineConfig,
+    mode: str = "causal",
+    data_root: Path | None = None,
+    max_subjects: int | None = None,
+    synthetic: bool = False,
+    n_synthetic_subjects: int = 10,
+    trials_per_subject: int = 80,
+    drop_artifacts: bool = True,
+) -> EpochDataset:
+    return load_datasets(
+        cfg,
+        modes=(mode,),
+        data_root=data_root,
+        max_subjects=max_subjects,
+        synthetic=synthetic,
+        n_synthetic_subjects=n_synthetic_subjects,
+        trials_per_subject=trials_per_subject,
+        drop_artifacts=drop_artifacts,
+    )[mode]
 
 
 def compute_metrics(y_true: np.ndarray, y_prob: np.ndarray) -> dict[str, float]:
@@ -564,10 +633,14 @@ def format_markdown_report(payload: dict[str, Any]) -> str:
         )
 
     if payload.get("noncausal") is not None:
+        nc_trials = payload["noncausal"]["n_trials"]
+        c_trials = payload["causal"]["n_trials"]
         lines.extend(
             [
                 "",
                 "## Causal (`sosfilt`) vs. Non-Causal (`sosfiltfilt`) Ablation",
+                "",
+                f"_Trial counts post-artifact gate: causal={c_trials}, non-causal={nc_trials}._",
                 "",
                 "| Model | Causal BalAcc | Non-Causal BalAcc | Δ (Non-Causal - Causal) | Causal ROC-AUC | Non-Causal ROC-AUC |",
                 "| --- | --- | --- | --- | --- | --- |",
@@ -618,6 +691,16 @@ def format_markdown_report(payload: dict[str, Any]) -> str:
                 f"{_fmt(row['filter'])} | {_fmt(row['epoch'])} | {_fmt(row['onnx_infer'])} |"
             )
 
+    if payload.get("failed_subjects"):
+        lines.extend(
+            [
+                "",
+                "## Skipped / Failed Subjects",
+                "",
+                *[f"- `{item['subject']}`: {item['error']}" for item in payload["failed_subjects"]],
+            ]
+        )
+
     lines.append("")
     return "\n".join(lines)
 
@@ -631,6 +714,7 @@ def main() -> None:
     parser.add_argument("--n-subjects", type=int, default=10)
     parser.add_argument("--trials-per-subject", type=int, default=80)
     parser.add_argument("--eegnet-epochs", type=int, default=12)
+    parser.add_argument("--eegnet-batch-size", type=int, default=128)
     parser.add_argument("--skip-eegnet", action="store_true")
     parser.add_argument("--skip-ablation", action="store_true")
     parser.add_argument("--output-dir", type=Path, default=Path("benchmarks"))
@@ -644,41 +728,37 @@ def main() -> None:
 
     onnx_path = args.artifacts_dir / "eegnet.onnx" if not args.skip_eegnet else None
 
-    logger.info("Loading causal dataset...")
-    causal_ds = load_dataset(
+    modes: tuple[str, ...] = ("causal",) if args.skip_ablation else ("causal", "noncausal")
+    logger.info("Loading dataset modes=%s in a single pass per subject...", modes)
+    datasets = load_datasets(
         cfg,
-        mode="causal",
+        modes=modes,
         data_root=args.data_root,
         max_subjects=args.max_subjects,
         synthetic=args.synthetic,
         n_synthetic_subjects=args.n_subjects,
         trials_per_subject=args.trials_per_subject,
     )
-    logger.info("Evaluating decoders on causal pipeline (%d trials)...", len(causal_ds.labels))
+    causal_ds = datasets["causal"]
+    logger.info("Evaluating decoders on causal pipeline (%d trials, %d subjects)...", len(causal_ds.labels), causal_ds.n_subjects_loaded)
     causal_res = _evaluate_suite(
         causal_ds,
         cfg,
         eegnet_epochs=args.eegnet_epochs,
+        eegnet_batch_size=args.eegnet_batch_size,
         run_eegnet=not args.skip_eegnet,
         onnx_out_path=onnx_path,
     )
 
     noncausal_res = None
     if not args.skip_ablation:
-        logger.info("Loading non-causal (sosfiltfilt) dataset for ablation...")
-        nc_ds = load_dataset(
-            cfg,
-            mode="noncausal",
-            data_root=args.data_root,
-            max_subjects=args.max_subjects,
-            synthetic=args.synthetic,
-            n_synthetic_subjects=args.n_subjects,
-            trials_per_subject=args.trials_per_subject,
-        )
+        nc_ds = datasets["noncausal"]
+        logger.info("Evaluating decoders on non-causal (sosfiltfilt) ablation (%d trials)...", len(nc_ds.labels))
         noncausal_res = _evaluate_suite(
             nc_ds,
             cfg,
             eegnet_epochs=args.eegnet_epochs,
+            eegnet_batch_size=args.eegnet_batch_size,
             run_eegnet=not args.skip_eegnet,
             onnx_out_path=None,
         )
