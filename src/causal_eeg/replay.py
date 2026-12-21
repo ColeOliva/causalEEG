@@ -83,11 +83,11 @@ def parse_events_tsv(
                 # onset * fs when present, else fall back to sample index directly.
                 sample_val = float(row["sample"])
                 if has_onset and (row.get("onset") or "").strip() not in ("", "n/a"):
-                    sample_idx = int(round(float(row["onset"]) * sample_rate_hz))
+                    sample_idx = round(float(row["onset"]) * sample_rate_hz)
                 else:
-                    sample_idx = int(round(sample_val))
+                    sample_idx = round(sample_val)
             elif has_onset and (row.get("onset") or "").strip() not in ("", "n/a"):
-                sample_idx = int(round(float(row["onset"]) * sample_rate_hz))
+                sample_idx = round(float(row["onset"]) * sample_rate_hz)
             else:
                 stats["unknown"] += 1
                 logger.warning("Row missing usable onset/sample in %s; skipping.", events_tsv_path)
@@ -281,7 +281,7 @@ def make_synthetic_p300_recording(
 
     events: list[StreamEvent] = []
     cursor = lead_in
-    n_targets = max(1, int(round(n_trials * target_prob)))
+    n_targets = max(1, round(n_trials * target_prob))
     labels = np.zeros(n_trials, dtype=int)
     labels[:n_targets] = 1
     rng.shuffle(labels)

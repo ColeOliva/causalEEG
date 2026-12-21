@@ -25,7 +25,12 @@ from .constants import ALL_CHANNELS, EEG_INDICES
 from .eegnet import epochs_to_eegnet_tensor, sigmoid
 from .epoch_buffer import Epoch, EpochRingBuffer
 from .features import FeatureConfig, SpatialERPFeatureExtractor
-from .replay import BidsStreamReader, StreamChunk, discover_bids_subjects, iter_synthetic_p300_chunks
+from .replay import (
+    BidsStreamReader,
+    StreamChunk,
+    discover_bids_subjects,
+    iter_synthetic_p300_chunks,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -128,8 +133,8 @@ class LiveDecoder:
         self._pz_idx = ALL_CHANNELS.index("Pz")
         self._fz_idx = ALL_CHANNELS.index("Fz")
         self._p3_slice = slice(
-            int(round((0.25 - cfg.epoch.tmin_sec) * cfg.target_sample_rate_hz)),
-            int(round((0.50 - cfg.epoch.tmin_sec) * cfg.target_sample_rate_hz)),
+            round((0.25 - cfg.epoch.tmin_sec) * cfg.target_sample_rate_hz),
+            round((0.50 - cfg.epoch.tmin_sec) * cfg.target_sample_rate_hz),
         )
 
         onnx_path = artifacts_dir / "eegnet.onnx"
@@ -150,7 +155,7 @@ class LiveDecoder:
                 self.decoder_name = "onnx_eegnet"
                 logger.info("Loaded ONNX EEGNet decoder from %s", onnx_path)
                 return
-            except Exception as exc:
+            except (ImportError, OSError, RuntimeError, ValueError, KeyError) as exc:
                 logger.warning("Failed to load ONNX decoder (%s); trying LR fallback.", exc)
 
         lr_path = artifacts_dir / "erp_welch_lr.joblib"
@@ -162,7 +167,7 @@ class LiveDecoder:
                 self._lr_model = bundle["model"]
                 self.decoder_name = "erp_welch_lr"
                 logger.info("Loaded ERP+Welch LR decoder from %s", lr_path)
-            except Exception as exc:
+            except (ImportError, OSError, RuntimeError, ValueError, KeyError) as exc:
                 logger.warning("Failed to load LR decoder (%s); using demo scorer.", exc)
 
     def predict_prob(self, epoch: Epoch) -> float:
@@ -248,7 +253,7 @@ class StreamSession:
                     )
                     self.data_source_name = f"openneuro_ds007056:{sub.subject_id}"
                     return self.data_source_name, list(reader.iter_chunks(self.cfg.chunk_size_samples))
-            except Exception as exc:
+            except (ImportError, OSError, RuntimeError, ValueError) as exc:
                 logger.warning("Could not load BIDS stream from %s (%s); using synthetic demo.", self.cfg.bids_root, exc)
 
         self.data_source_name = "synthetic_demo"

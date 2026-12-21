@@ -43,6 +43,7 @@ Optional extras install incrementally per phase: `.[data]`, `.[ml]`, `.[dl]`, `.
 
 - [x] Repo scaffold, frozen `ds007056` contract (`configs/default.yaml`, `src/causal_eeg/constants.py`)
 - [x] Stateful causal SOS filter + CAR + artifact gate (`src/causal_eeg/causal_filter.py`) with chunk-invariance tests
-- [ ] Phase 1: BIDS `.set` replay reader + ring-buffer epoch extractor + offline/online epoch parity tests
-- [ ] Phase 2: Spatial decoder suite (`LR`, `xDAWN+Riemannian`, `EEGNet`), causal vs. `sosfiltfilt` ablation, ONNX export
-- [ ] Phase 3: FastAPI WebSocket streamer + React/Canvas live UI + Docker one-command demo + README benchmarks
+- [x] Phase 1: BIDS `.set` replay reader (`src/causal_eeg/replay.py`) + ring-buffer epoch extractor (`src/causal_eeg/epoch_buffer.py`) + offline/online epoch parity tests (`atol=1e-10`)
+- [x] Phase 2 (code ready; pending `ds007056` run): Spatial ERP+Welch extractor & anti-leakage guards (`src/causal_eeg/features.py`), compact `EEGNet` + ONNX export (`src/causal_eeg/eegnet.py`), 5-fold `GroupKFold` / ablation / latency runner (`src/causal_eeg/train.py`)
+- [x] Phase 3 (code ready; pending `npm build` / Docker check): FastAPI WebSocket streamer (`src/causal_eeg/server.py`), React/TypeScript/Canvas live UI (`web/`), `Dockerfile` + `docker-compose.yml`
+- [ ] Run real `ds007056` benchmark, export ONNX artifact, verify `web/` build & Docker replay, and add measured benchmark table here

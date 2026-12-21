@@ -111,8 +111,8 @@ class SpatialERPFeatureExtractor:
 
     def _window_slice(self, start_sec: float, end_sec: float, n_samples: int) -> slice:
         fs = self.config.sample_rate_hz
-        start_idx = max(0, int(round((start_sec - self.config.tmin_sec) * fs)))
-        end_idx = min(n_samples, int(round((end_sec - self.config.tmin_sec) * fs)))
+        start_idx = max(0, round((start_sec - self.config.tmin_sec) * fs))
+        end_idx = min(n_samples, round((end_sec - self.config.tmin_sec) * fs))
         if end_idx <= start_idx:
             raise ValueError(
                 f"Window [{start_sec}, {end_sec}] s is empty for n_samples={n_samples}, "
@@ -144,7 +144,7 @@ class SpatialERPFeatureExtractor:
             for name, w in self.config.erp_windows_sec.items()
         }
 
-        psd_start = max(0, int(round((self.config.psd_tmin_sec - self.config.tmin_sec) * self.config.sample_rate_hz)))
+        psd_start = max(0, round((self.config.psd_tmin_sec - self.config.tmin_sec) * self.config.sample_rate_hz))
         post_data = roi_data[:, psd_start:, :]
         nperseg = min(post_data.shape[1], 128)
         if nperseg < 8:

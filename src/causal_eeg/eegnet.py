@@ -30,7 +30,7 @@ def build_eegnet(config: EEGNetConfig | None = None):
     """
     try:
         import torch
-        import torch.nn as nn
+        from torch import nn
     except ImportError as exc:
         raise ImportError(
             "EEGNet requires the 'dl' extra: pip install -e '.[dl]'"

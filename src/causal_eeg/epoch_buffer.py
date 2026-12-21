@@ -73,15 +73,15 @@ class EpochRingBuffer:
         self.baseline_sec = (float(b_start), float(b_end))
 
         # Integer sample offsets relative to event.sample_idx (half-open [tmin, tmax)).
-        self.pre_samples = int(round(-self.tmin_sec * self.sample_rate_hz))
-        self.post_samples = int(round(self.tmax_sec * self.sample_rate_hz))
+        self.pre_samples = round(-self.tmin_sec * self.sample_rate_hz)
+        self.post_samples = round(self.tmax_sec * self.sample_rate_hz)
         self.n_epoch_samples = self.pre_samples + self.post_samples
         if self.n_epoch_samples <= 0:
             raise ValueError("Epoch length must be at least 1 sample.")
 
         # Baseline slice indices inside the extracted native-rate epoch.
-        self.baseline_start_idx = int(round((self.baseline_sec[0] - self.tmin_sec) * self.sample_rate_hz))
-        self.baseline_end_idx = int(round((self.baseline_sec[1] - self.tmin_sec) * self.sample_rate_hz))
+        self.baseline_start_idx = round((self.baseline_sec[0] - self.tmin_sec) * self.sample_rate_hz)
+        self.baseline_end_idx = round((self.baseline_sec[1] - self.tmin_sec) * self.sample_rate_hz)
         if self.baseline_end_idx <= self.baseline_start_idx:
             raise ValueError("Baseline window must cover at least 1 sample.")
 
@@ -91,7 +91,7 @@ class EpochRingBuffer:
             self.decimation_factor = 1
         else:
             ratio = self.sample_rate_hz / float(target_sample_rate_hz)
-            factor = int(round(ratio))
+            factor = round(ratio)
             if factor < 1 or not np.isclose(ratio, factor, rtol=0.0, atol=1e-9):
                 raise ValueError(
                     f"sample_rate_hz ({self.sample_rate_hz}) must be an integer multiple of "
@@ -309,14 +309,14 @@ def slice_epochs_offline(
     """Reference offline epoch slicer used to verify EpochRingBuffer parity."""
     arr = np.asarray(data_uv, dtype=np.float64)
     mask = np.asarray(artifact_mask, dtype=bool)
-    pre_samples = int(round(-tmin_sec * sample_rate_hz))
-    post_samples = int(round(tmax_sec * sample_rate_hz))
-    b_start = int(round((baseline_sec[0] - tmin_sec) * sample_rate_hz))
-    b_end = int(round((baseline_sec[1] - tmin_sec) * sample_rate_hz))
+    pre_samples = round(-tmin_sec * sample_rate_hz)
+    post_samples = round(tmax_sec * sample_rate_hz)
+    b_start = round((baseline_sec[0] - tmin_sec) * sample_rate_hz)
+    b_end = round((baseline_sec[1] - tmin_sec) * sample_rate_hz)
 
     decim = 1
     if target_sample_rate_hz is not None and not np.isclose(target_sample_rate_hz, sample_rate_hz):
-        decim = int(round(sample_rate_hz / float(target_sample_rate_hz)))
+        decim = round(sample_rate_hz / float(target_sample_rate_hz))
 
     epochs: list[Epoch] = []
     for event in sorted(events, key=lambda e: e.sample_idx):

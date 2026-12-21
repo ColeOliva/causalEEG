@@ -19,20 +19,16 @@ from causal_eeg.replay import (
 def test_parse_events_tsv_filters_non_stimulus_codes(tmp_path: Path) -> None:
     tsv = tmp_path / "sub-0001_task-VisualOddball_events.tsv"
     tsv.write_text(
-        "\n".join(
-            [
-                "onset\tduration\tvalue\tsample",
-                "0.000\t0.0\tboundary\t0",
-                "1.000\t0.0\t12\t500",
-                "1.500\t0.0\t201\t750",
-                "2.400\t0.0\t33\t1200",
-                "2.900\t0.0\t202\t1450",
-                "3.000\t0.0\t1\t1500",
-                "3.500\t0.0\t221\t1750",
-                "4.200\t0.0\t999\t2100",
-                "5.000\t0.0\t55\t2500",
-            ]
-        ),
+        "onset\tduration\tvalue\tsample\n"
+        "0.000\t0.0\tboundary\t0\n"
+        "1.000\t0.0\t12\t500\n"
+        "1.500\t0.0\t201\t750\n"
+        "2.400\t0.0\t33\t1200\n"
+        "2.900\t0.0\t202\t1450\n"
+        "3.000\t0.0\t1\t1500\n"
+        "3.500\t0.0\t221\t1750\n"
+        "4.200\t0.0\t999\t2100\n"
+        "5.000\t0.0\t55\t2500\n",
         encoding="utf-8",
     )
 

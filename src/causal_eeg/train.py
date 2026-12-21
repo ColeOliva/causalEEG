@@ -24,7 +24,13 @@ import numpy as np
 from .causal_filter import CausalPreprocessor, FilterConfig
 from .config import PipelineConfig, load_config
 from .constants import ALL_CHANNELS, EEG_INDICES
-from .eegnet import EEGNetConfig, build_eegnet, epochs_to_eegnet_tensor, export_eegnet_to_onnx, sigmoid
+from .eegnet import (
+    EEGNetConfig,
+    build_eegnet,
+    epochs_to_eegnet_tensor,
+    export_eegnet_to_onnx,
+    sigmoid,
+)
 from .epoch_buffer import EpochRingBuffer, slice_epochs_offline
 from .features import FeatureConfig, SpatialERPFeatureExtractor, assert_disjoint_subject_splits
 from .replay import BidsStreamReader, discover_bids_subjects, make_synthetic_p300_recording
@@ -140,7 +146,7 @@ def load_dataset(
                 a_parts.append(a_s)
                 s_parts.append(np.full(X_s.shape[0], sub.subject_id, dtype=object))
                 loaded += 1
-            except Exception as exc:
+            except (OSError, RuntimeError, ValueError, KeyError) as exc:
                 logger.warning("Failed to load %s: %s", sub.subject_id, exc)
                 failed.append({"subject": sub.subject_id, "error": str(exc)})
 
@@ -253,7 +259,7 @@ def _fit_predict_eegnet(
     export_onnx_path: Path | None = None,
 ) -> tuple[np.ndarray, dict[str, float] | None, dict[str, float]]:
     import torch
-    import torch.nn as nn
+    from torch import nn
     from torch.utils.data import DataLoader, TensorDataset
 
     torch.manual_seed(seed)
@@ -429,7 +435,7 @@ def _evaluate_suite(
     return {
         "mode": dataset.mode,
         "n_splits": n_splits,
-        "n_trials": int(len(dataset.labels)),
+        "n_trials": len(dataset.labels),
         "n_rare_target": int(np.sum(dataset.labels == 1)),
         "n_frequent_nontarget": int(np.sum(dataset.labels == 0)),
         "n_subjects_loaded": dataset.n_subjects_loaded,
@@ -515,7 +521,7 @@ def benchmark_streaming_latency(
                 "p50_ms": float(np.percentile(a, 50)),
                 "p95_ms": float(np.percentile(a, 95)),
                 "p99_ms": float(np.percentile(a, 99)),
-                "n": int(len(a)),
+                "n": len(a),
             }
 
         rows.append(
@@ -535,8 +541,11 @@ def format_markdown_report(payload: dict[str, Any]) -> str:
         f"# CausalEEG Benchmark Report ({payload['dataset']})",
         "",
         f"- **Subjects loaded / failed:** {payload['causal']['n_subjects_loaded']} / {payload['causal']['n_subjects_failed']}",
-        f"- **Trials (post-artifact gate):** {payload['causal']['n_trials']} "
-        f"(Rare_Target: {payload['causal']['n_rare_target']}, Frequent: {payload['causal']['n_frequent_nontarget']})",
+        (
+            f"- **Trials (post-artifact gate):** {payload['causal']['n_trials']} "
+            f"(Rare_Target: {payload['causal']['n_rare_target']}, "
+            f"Frequent: {payload['causal']['n_frequent_nontarget']})"
+        ),
         f"- **Validation:** {payload['causal']['n_splits']}-fold subject-wise `GroupKFold`",
         "",
         "## Decoder Comparison (Strictly Causal `sosfilt`)",
