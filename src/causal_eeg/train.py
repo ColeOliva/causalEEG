@@ -189,6 +189,11 @@ def load_datasets(
                 }
                 if any(per_mode[m][0].shape[0] == 0 for m in modes):
                     raise ValueError("0 valid epochs extracted")
+                # Keep paired trial alignment when multiple modes are loaded together.
+                if len(modes) > 1:
+                    n_counts = {per_mode[m][0].shape[0] for m in modes}
+                    if len(n_counts) != 1:
+                        raise ValueError(f"Mismatched epoch counts across modes: {n_counts}")
                 for mode in modes:
                     X_s, y_s, a_s = per_mode[mode]
                     buffers[mode]["X"].append(X_s)
@@ -208,6 +213,33 @@ def load_datasets(
                     loaded,
                     len(failed),
                 )
+
+    if drop_artifacts and len(modes) > 1:
+        # Paired ablation: keep only trials that pass the artifact gate in ALL modes so
+        # causal vs. non-causal metrics are evaluated on the exact same trial subset.
+        total_epochs = sum(len(a) for a in buffers[modes[0]]["a"])
+        combined_artifacts = np.zeros(total_epochs, dtype=bool)
+        for mode in modes:
+            combined_artifacts |= np.concatenate(buffers[mode]["a"], axis=0)
+        keep_mask = ~combined_artifacts
+        out: dict[str, EpochDataset] = {}
+        for mode in modes:
+            epochs_uv = np.concatenate(buffers[mode]["X"], axis=0)[keep_mask]
+            labels = np.concatenate(buffers[mode]["y"], axis=0)[keep_mask]
+            subjects_arr = np.concatenate(buffers[mode]["s"], axis=0)[keep_mask]
+            artifacts = combined_artifacts[keep_mask]
+            out[mode] = EpochDataset(
+                epochs_uv=epochs_uv,
+                labels=labels,
+                subjects=subjects_arr,
+                artifacts=artifacts,
+                n_subjects_loaded=loaded,
+                n_subjects_failed=len(failed),
+                failed_subjects=failed,
+                mode=mode,
+                dataset_name=dataset_name,
+            )
+        return out
 
     return {
         mode: _finalize_dataset(
@@ -247,6 +279,24 @@ def load_dataset(
     )[mode]
 
 
+def expected_calibration_error(
+    y_true: np.ndarray, y_prob: np.ndarray, n_bins: int = 10
+) -> float:
+    """Compute equal-width Expected Calibration Error (ECE)."""
+    yt = np.asarray(y_true, dtype=np.float64)
+    yp = np.clip(np.asarray(y_prob, dtype=np.float64), 0.0, 1.0)
+    edges = np.linspace(0.0, 1.0, n_bins + 1)
+    ece = 0.0
+    n = len(yt)
+    if n == 0:
+        return 0.0
+    for i in range(n_bins):
+        mask = (yp >= edges[i]) & (yp < edges[i + 1] if i < n_bins - 1 else yp <= edges[i + 1])
+        if np.any(mask):
+            ece += (np.sum(mask) / n) * abs(float(yt[mask].mean()) - float(yp[mask].mean()))
+    return float(ece)
+
+
 def compute_metrics(y_true: np.ndarray, y_prob: np.ndarray) -> dict[str, float]:
     from sklearn.metrics import (
         average_precision_score,
@@ -261,6 +311,7 @@ def compute_metrics(y_true: np.ndarray, y_prob: np.ndarray) -> dict[str, float]:
         "roc_auc": float(roc_auc_score(y_true, y_prob)),
         "pr_auc": float(average_precision_score(y_true, y_prob)),
         "brier_score": float(brier_score_loss(y_true, y_prob)),
+        "ece": expected_calibration_error(y_true, y_prob),
     }
 
 
@@ -333,7 +384,10 @@ def _fit_predict_eegnet(
 
     torch.manual_seed(seed)
     np.random.seed(seed)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    use_cuda = torch.cuda.is_available()
+    device = torch.device("cuda" if use_cuda else "cpu")
+    if use_cuda:
+        logger.info("EEGNet training on GPU: %s", torch.cuda.get_device_name(0))
 
     # Normalize strictly using training-fold mean/std (channel-wise).
     ch_mean = X_train_eeg.mean(axis=(0, 1), keepdims=True).astype(np.float32)
@@ -353,14 +407,14 @@ def _fit_predict_eegnet(
     criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
 
     ds = TensorDataset(torch.from_numpy(X_tr_norm), torch.from_numpy(y_train.astype(np.float32)))
-    loader = DataLoader(ds, batch_size=batch_size, shuffle=True)
+    loader = DataLoader(ds, batch_size=batch_size, shuffle=True, pin_memory=use_cuda)
 
     model.train()
     for _ in range(epochs):
         for xb, yb in loader:
-            xb = xb.to(device)
-            yb = yb.to(device)
-            optimizer.zero_grad()
+            xb = xb.to(device, non_blocking=True)
+            yb = yb.to(device, non_blocking=True)
+            optimizer.zero_grad(set_to_none=True)
             logits = model(xb)
             loss = criterion(logits, yb)
             loss.backward()
@@ -368,8 +422,12 @@ def _fit_predict_eegnet(
         scheduler.step()
 
     model.eval()
+    logits_parts: list[np.ndarray] = []
     with torch.no_grad():
-        logits_te = model(torch.from_numpy(X_te_norm).to(device)).cpu().numpy()
+        for start in range(0, len(X_te_norm), batch_size * 2):
+            xb = torch.from_numpy(X_te_norm[start : start + batch_size * 2]).to(device)
+            logits_parts.append(model(xb).cpu().numpy())
+    logits_te = np.concatenate(logits_parts, axis=0)
     probs = sigmoid(logits_te)
 
     parity: dict[str, float] | None = None
@@ -619,17 +677,23 @@ def format_markdown_report(payload: dict[str, Any]) -> str:
         "",
         "## Decoder Comparison (Strictly Causal `sosfilt`)",
         "",
-        "| Model | Balanced Acc | ROC-AUC | PR-AUC | Brier |",
-        "| --- | --- | --- | --- | --- |",
+        "| Model | Balanced Acc | ROC-AUC | PR-AUC | Brier | ECE |",
+        "| --- | --- | --- | --- | --- | --- |",
     ]
     for model_name, data in payload["causal"]["models"].items():
         agg = data["aggregate"]
+        ece_str = (
+            f"{agg['ece']['mean']:.4f} ± {agg['ece']['std']:.4f}"
+            if "ece" in agg
+            else "n/a"
+        )
         lines.append(
             f"| `{model_name}` | "
             f"{agg['balanced_accuracy']['mean']:.4f} ± {agg['balanced_accuracy']['std']:.4f} | "
             f"{agg['roc_auc']['mean']:.4f} ± {agg['roc_auc']['std']:.4f} | "
             f"{agg['pr_auc']['mean']:.4f} ± {agg['pr_auc']['std']:.4f} | "
-            f"{agg['brier_score']['mean']:.4f} ± {agg['brier_score']['std']:.4f} |"
+            f"{agg['brier_score']['mean']:.4f} ± {agg['brier_score']['std']:.4f} | "
+            f"{ece_str} |"
         )
 
     if payload.get("noncausal") is not None:
