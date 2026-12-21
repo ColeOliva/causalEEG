@@ -30,3 +30,17 @@ def test_stream_session_emits_chunks_and_epochs() -> None:
     telemetry = chunk_msgs[-1]["telemetry"]
     assert telemetry["emitted_epochs"] == 12
     assert telemetry["filter_ms"]["p95"] >= 0.0
+
+
+def test_fastapi_app_registers_routes() -> None:
+    import pytest
+
+    pytest.importorskip("fastapi")
+    from causal_eeg.server import create_app
+
+    app = create_app()
+    paths = {route.path for route in app.routes}
+    assert "/api/health" in paths
+    assert "/api/benchmarks" in paths
+    assert "/ws/stream" in paths
+

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -162,16 +163,16 @@ def export_eegnet_to_onnx(
         sample_input = np.asarray(sample_input, dtype=np.float32)
 
     dummy_t = torch.from_numpy(sample_input[:1]).to(device)
-    torch.onnx.export(
-        model,
-        dummy_t,
-        str(out_path),
-        input_names=["eeg_epoch"],
-        output_names=["logit"],
-        dynamic_axes={"eeg_epoch": {0: "batch"}, "logit": {0: "batch"}},
-        opset_version=opset_version,
-        do_constant_folding=True,
-    )
+    export_kwargs: dict[str, object] = {
+        "input_names": ["eeg_epoch"],
+        "output_names": ["logit"],
+        "dynamic_axes": {"eeg_epoch": {0: "batch"}, "logit": {0: "batch"}},
+        "opset_version": opset_version,
+        "do_constant_folding": True,
+    }
+    if "dynamo" in inspect.signature(torch.onnx.export).parameters:
+        export_kwargs["dynamo"] = False
+    torch.onnx.export(model, dummy_t, str(out_path), **export_kwargs)
 
     with torch.no_grad():
         torch_logits = model(torch.from_numpy(sample_input).to(device)).cpu().numpy()
