@@ -1,0 +1,45 @@
+dataset:
+  name: openneuro_ds007056
+  version: "1.1.1"
+  doi: "10.18112/openneuro.ds007056.v1.1.1"
+  task: VisualOddball
+  bids_root: data/raw/ds007056
+  sample_rate_hz: 500.0
+  powerline_hz: 60.0
+  data_units: uV
+
+preprocessing:
+  bandpass_low_hz: 0.5
+  bandpass_high_hz: 40.0
+  bandpass_order: 4
+  notch_freq_hz: 60.0
+  notch_q: 30.0
+  apply_car: true
+  artifact_threshold_uv: 150.0
+  target_sample_rate_hz: 250.0
+
+epoching:
+  tmin_sec: -0.2
+  tmax_sec: 0.8
+  baseline_sec: [-0.2, 0.0]
+
+features:
+  roi_channels: [Pz, CPz, Cz, Fz, Oz]
+  erp_windows_sec:
+    n1: [0.08, 0.14]
+    p2: [0.15, 0.25]
+    p3: [0.25, 0.50]
+  bandpower_hz:
+    theta: [4.0, 7.0]
+    alpha: [8.0, 12.0]
+    beta: [13.0, 30.0]
+
+validation:
+  cv_strategy: GroupKFold
+  n_splits: 5
+  random_seed: 42
+  primary_metric: balanced_accuracy
+
+streaming:
+  chunk_size_samples: 25  # 50 ms at 500 Hz
+  replay_speed: 1.0

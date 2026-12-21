@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.env
+*.egg-info/
+dist/
+build/
+
+# Testing / tooling
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Data & generated artifacts (download ds007056 locally; do not commit raw EEG)
+data/raw/*
+!data/raw/.gitkeep
+data/derivatives/*
+!data/derivatives/.gitkeep
+artifacts/*
+!artifacts/.gitkeep
+benchmarks/out/*
+
+# Frontend (Phase 3)
+web/node_modules/
+web/dist/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
