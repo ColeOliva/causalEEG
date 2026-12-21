@@ -148,10 +148,11 @@ def export_eegnet_to_onnx(
             "ONNX export/verification requires the 'dl' extra: pip install -e '.[dl]'"
         ) from exc
 
+    import copy
+
     out_path = Path(onnx_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     model.eval()
-    device = next(model.parameters()).device
 
     if sample_input is None:
         cfg = model.config
@@ -162,7 +163,10 @@ def export_eegnet_to_onnx(
     else:
         sample_input = np.asarray(sample_input, dtype=np.float32)
 
-    dummy_t = torch.from_numpy(sample_input[:1]).to(device)
+    # Export and verify on CPU FP32 so numerical parity reflects graph conversion
+    # directly rather than CUDA TF32 vs. CPU FP32 matmul rounding.
+    cpu_model = copy.deepcopy(model).cpu().eval()
+    dummy_t = torch.from_numpy(sample_input[:1])
     export_kwargs: dict[str, object] = {
         "input_names": ["eeg_epoch"],
         "output_names": ["logit"],
@@ -172,10 +176,10 @@ def export_eegnet_to_onnx(
     }
     if "dynamo" in inspect.signature(torch.onnx.export).parameters:
         export_kwargs["dynamo"] = False
-    torch.onnx.export(model, dummy_t, str(out_path), **export_kwargs)
+    torch.onnx.export(cpu_model, dummy_t, str(out_path), **export_kwargs)
 
     with torch.no_grad():
-        torch_logits = model(torch.from_numpy(sample_input).to(device)).cpu().numpy()
+        torch_logits = cpu_model(torch.from_numpy(sample_input)).numpy()
 
     session = ort.InferenceSession(str(out_path), providers=["CPUExecutionProvider"])
     ort_logits = session.run(["logit"], {"eeg_epoch": sample_input})[0]

@@ -4,7 +4,7 @@ Real-time, strictly causal P300 EEG decoding engine that streams 29-channel Open
 
 ![CausalEEG Live Dashboard — OpenNeuro ds007056 sub-1001 with ONNX EEGNet](docs/dashboard.png)
 
-_Live replay of OpenNeuro `ds007056` `sub-1001` (`210` epochs, `8` blink artifacts flagged on `VEOG L`, `N_TARGET=39 · N_FREQUENT=163`) using the 284-subject RTX 5070-trained `onnx_eegnet` decoder over FastAPI WebSockets + HTML5 `<canvas>`._
+_Live replay of OpenNeuro `ds007056` `sub-1001` (`210` epochs, `8` blink artifacts flagged on `VEOG L`, `N_TARGET=39 · N_FREQUENT=163`) using the committed 284-subject RTX 5070-trained `onnx_eegnet` decoder (`artifacts/eegnet.onnx`, 8.7 KB) over FastAPI WebSockets + HTML5 `<canvas>`. Note: HUD latency reflects `MAX`-speed burst replay alongside live WebSocket JSON serialization and UI rendering (`infer p50 = 2.468 ms`); isolated CPU benchmark inference below is `0.115 ms p50 / 0.148 ms p95`._
 
 > **New here (or picking up as an agent)?** Read [HANDOFF.md](HANDOFF.md) first for the full dataset contract, design pitfalls to avoid, phased plan, and definition of done.
 
@@ -41,14 +41,14 @@ Evaluated under **strict 5-fold subject-wise `GroupKFold`** (zero subject overla
 | `xdawn_riemann_lr` | 0.7149 ± 0.0111 | 0.7868 ± 0.0107 | 0.5301 ± 0.0168 | 0.1840 ± 0.0093 | 0.2228 ± 0.0127 | 0.7306 | **+0.0156** |
 | `eegnet` (→ 8.7 KB ONNX) | **0.7488 ± 0.0111** | **0.8273 ± 0.0130** | **0.5984 ± 0.0264** | **0.1656 ± 0.0067** | **0.2068 ± 0.0082** | 0.7583 | **+0.0094** |
 
-_\*All three decoders use class-balanced weighting (`class_weight="balanced"` / `pos_weight=n_neg/n_pos`) to optimize discrimination under the ~4:1 oddball imbalance; post-hoc Platt/temperature scaling would reduce raw ECE if calibrated base-rate probabilities are needed._
+_\*All three decoders use class-balanced weighting (`class_weight="balanced"` / `pos_weight=n_neg/n_pos`) to optimize discrimination under the ~4:1 oddball imbalance; post-hoc Platt or temperature scaling can be applied if calibrated base-rate probabilities are needed for deployment thresholds._
 
 **Key findings:**
 - **Learned spatial-temporal filtering absorbs causal phase delay:** Fixed ERP-window features (`erp_welch_lr`) lose **4.1 pp** Balanced Accuracy (`0.7018 → 0.6609`) and **5.4 pp** ROC-AUC (`0.7693 → 0.7152`) under strictly causal `sosfilt`, whereas `xdawn_riemann_lr` loses **1.6 pp** and `eegnet` loses only **0.9 pp** (`0.7583 → 0.7488`).
 - **Two skipped subjects logged explicitly** (zero silent drops):
   - `sub-1006`: truncated `.set` file (`OSError: could not read bytes`).
   - `sub-1083`: non-standard electrode montage (missing 14 required channels, contains `FC5`/`FC1`/`T7`/`T8`/`Mastoid L/R`).
-- **PyTorch (CUDA) vs. ONNX Runtime (CPU) parity (`eegnet.onnx`, 8.7 KB):** `max_abs_diff = 5.01e-04`, `mean_abs_diff = 1.73e-04` (GPU TF32 vs. CPU FP32; CI FP32 CPU parity test enforces `< 1e-4` and achieves `~7e-7`).
+- **PyTorch (CUDA) vs. ONNX Runtime (CPU) parity (`eegnet.onnx`, 8.7 KB):** `max_abs_diff = 5.01e-04`, `mean_abs_diff = 1.73e-04` for the logged RTX 5070 TF32 run (vs. CPU FP32 ORT); `export_eegnet_to_onnx()` now exports and verifies CPU FP32 vs. CPU FP32 directly (CI parity test enforces `< 1e-4` and achieves `~7e-7`).
 - **CPU streaming latency (`p50 / p95 / p99`, ms):**
 
 | Chunk (samples / ms) | Filter | Epoch | ONNX Infer |
@@ -114,4 +114,3 @@ docker compose up --build
 - [x] Phase 1: BIDS `.set` replay reader, `EpochRingBuffer`, MNE `V → µV` roundtrip test, offline/online epoch parity (`atol=1e-10`)
 - [x] Phase 2: Full **284/286-subject (32,853 paired trials)** 5-fold `GroupKFold` benchmark on RTX 5070 CUDA, paired causal vs. `sosfiltfilt` ablation, ECE/Brier calibration, ONNX export & streaming latency profiling
 - [x] Phase 3: FastAPI WebSocket server + React/TypeScript/Canvas live UI (`web/`, verified live on `sub-1001` with `0` console/network errors) + screenshot ([docs/dashboard.png](docs/dashboard.png)) + `Dockerfile` / `docker-compose.yml`
-- [ ] Verify `docker compose up --build` on a host with Docker Desktop installed

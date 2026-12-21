@@ -22,6 +22,8 @@ data/derivatives/*
 !data/derivatives/.gitkeep
 artifacts/*
 !artifacts/.gitkeep
+!artifacts/eegnet.onnx
+!artifacts/eegnet_meta.json
 benchmarks/out/*
 
 # Frontend (Phase 3)
