@@ -1,0 +1,9 @@
+services:
+  causal-eeg:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      # Mount local OpenNeuro ds007056 subset here if present; otherwise falls back to synthetic demo.
+      - ./data/raw/ds007056:/app/data/raw/ds007056:ro
+    restart: unless-stopped
