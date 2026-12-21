@@ -35,12 +35,18 @@ def test_stream_session_emits_chunks_and_epochs() -> None:
 def test_fastapi_app_registers_routes() -> None:
     import pytest
 
-    pytest.importorskip("fastapi")
+    fastapi = pytest.importorskip("fastapi")
     from causal_eeg.server import create_app
 
     app = create_app()
-    paths = {route.path for route in app.routes}
-    assert "/api/health" in paths
-    assert "/api/benchmarks" in paths
-    assert "/ws/stream" in paths
+    routes = {route.path: route for route in app.routes}
+    assert "/api/health" in routes
+    assert "/api/benchmarks" in routes
+    assert "/ws/stream" in routes
+
+    # Regression guard: ensure `ws` resolves to the WebSocket class (not a stringified
+    # annotation under `from __future__ import annotations`, which causes HTTP 403).
+    ws_route = routes["/ws/stream"]
+    ws_param = ws_route.endpoint.__annotations__.get("ws")
+    assert ws_param is fastapi.WebSocket
 

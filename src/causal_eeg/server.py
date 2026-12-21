@@ -5,8 +5,6 @@ Streams OpenNeuro ds007056 ``.set`` recordings (if available locally under
 the deterministic synthetic Visual Oddball P300 stream for zero-setup demos.
 """
 
-from __future__ import annotations
-
 import asyncio
 import json
 import logging
